@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Flagpie Flaggen-Verlauf
 // @namespace    https://github.com/jagodzinska/flagpie-verlauf
-// @version      1.0.1
-// @description  Zeigt auf flagpie.net die bereits geratenen Flaggen dauerhaft als Verlauf rechts neben dem Spiel an, statt sie nur kurz über dem Kuchendiagramm einzublenden.
+// @version      1.1.0
+// @description  Zeigt auf flagpie.net die bereits geratenen Flaggen dauerhaft als Verlauf rechts neben dem Spiel an, statt sie nur kurz über dem Kuchendiagramm einzublenden. Nach einer Niederlage erscheint dort auch die Flagge des gesuchten Landes.
 // @author       jago/claude
 // @license      MIT
 // @homepageURL  https://github.com/jagodzinska/flagpie-verlauf
@@ -26,8 +26,11 @@
   // Das Spiel schreibt die falschen Tipps nur als Text in #triedList
   // ("Your guesses: Thailand, Costa Rica"). Der richtige Tipp steht dort nie,
   // er taucht nur in der Statuszeile auf ("Correct! It was Panama. ...").
+  // Bei einer Niederlage steht dort die Lösung: "Game Over. You're out of
+  // guesses. The answer was: Panama." (Archiv: "Out of guesses. The answer ...").
   const PREFIX = 'Your guesses: ';
   const WIN = /^Correct! It was (.+?)\. Solved/;
+  const LOSS = /The answer was: (.+)\.$/;
 
   // countryCodes ist eine top-level const aus countryCodes.js – mit
   // @grant none läuft das Skript im Seitenkontext und sieht sie direkt.
@@ -87,6 +90,8 @@
       background: #333;
     }
     .fpv-item.fpv-correct img { border-color: #2e9a55; }
+    .fpv-item.fpv-answer img { border-color: #f0b429; }
+    .fpv-item.fpv-answer span { color: #f0b429; font-weight: bold; }
     .fpv-item span { display: block; margin-top: 4px; font-size: 0.8rem; }
     /* Einspaltiges Layout der Seite: Verlauf unter die Tippliste setzen */
     @media (max-width: 900px) {
@@ -115,9 +120,13 @@
   function render() {
     const text = tried.textContent.trim();
     const wrong = text.startsWith(PREFIX) ? text.slice(PREFIX.length).split(', ').filter(Boolean) : [];
-    const win = status && WIN.exec(status.textContent.trim());
-    const entries = wrong.map(name => ({ name, correct: false }));
-    if (win) entries.push({ name: win[1], correct: true });
+    const message = status ? status.textContent.trim() : '';
+    const win = WIN.exec(message);
+    const loss = LOSS.exec(message);
+    const entries = wrong.map(name => ({ name, kind: 'wrong' }));
+    if (win) entries.push({ name: win[1], kind: 'correct' });
+    // Lösung nach oben, damit sie ohne Scrollen im Panel zu sehen ist
+    if (loss) entries.unshift({ name: loss[1], kind: 'answer' });
 
     const key = JSON.stringify(entries);
     if (key === lastKey) return; // Observer feuert auch bei eigenen Änderungen
@@ -130,9 +139,9 @@
     const h = document.createElement('h4');
     h.textContent = 'Deine Tipps';
     panel.appendChild(h);
-    for (const { name, correct } of entries) {
+    for (const { name, kind } of entries) {
       const item = document.createElement('div');
-      item.className = 'fpv-item' + (correct ? ' fpv-correct' : '');
+      item.className = `fpv-item fpv-${kind}`;
       const src = flagSrc(name);
       if (src) {
         const img = document.createElement('img');
@@ -141,7 +150,7 @@
         item.appendChild(img);
       }
       const label = document.createElement('span');
-      label.textContent = name;
+      label.textContent = kind === 'answer' ? `Gesucht: ${name}` : name;
       item.appendChild(label);
       panel.appendChild(item);
     }
